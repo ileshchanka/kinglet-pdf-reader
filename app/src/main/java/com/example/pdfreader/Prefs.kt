@@ -1,6 +1,7 @@
 package com.example.pdfreader
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import androidx.core.content.edit
 import org.json.JSONArray
@@ -8,9 +9,14 @@ import org.json.JSONObject
 
 data class RecentFile(val uri: Uri, val name: String, val pageCount: Int)
 
-/** Простое хранилище настроек: недавние файлы, страница для каждого файла, ночной режим, вид главного экрана. */
+/**
+ * Простое хранилище настроек: недавние файлы, страница для каждого файла, ночной режим, вид главного экрана.
+ * Файл, ушедший из недавних, забывается целиком: вместе с его настройками отдаётся системе и постоянный
+ * доступ к нему (у приложения лимит на их число).
+ */
 class Prefs(context: Context) {
     private val sp = context.getSharedPreferences("reader", Context.MODE_PRIVATE)
+    private val resolver = context.applicationContext.contentResolver
 
     fun page(uri: Uri): Int = sp.getInt(pageKey(uri), 0)
 
@@ -32,20 +38,31 @@ class Prefs(context: Context) {
     /** Поднимает файл в начало списка (или добавляет). */
     fun addRecent(file: RecentFile) {
         val list = listOf(file) + recentFiles().filter { it.uri != file.uri }
-        val dropped = list.drop(MAX_RECENT)
         saveRecent(list.take(MAX_RECENT))
-        sp.edit { dropped.forEach { remove(pageKey(it.uri)); remove(cropKey(it.uri)) } }
+        list.drop(MAX_RECENT).forEach { forget(it.uri) }
     }
 
     fun removeRecent(uri: Uri) {
         saveRecent(recentFiles().filter { it.uri != uri })
-        sp.edit { remove(pageKey(uri)); remove(cropKey(uri)) }
+        forget(uri)
     }
 
-    /** Очищает историю: список недавних вместе с сохранёнными страницами и обрезкой. */
-    fun clearRecent() = sp.edit {
-        remove(KEY_RECENT)
-        sp.all.keys.filter { it.startsWith("page:") || it.startsWith("crop:") }.forEach { remove(it) }
+    /** Очищает историю: список недавних вместе с сохранёнными страницами, обрезкой и доступом к файлам. */
+    fun clearRecent() {
+        sp.edit {
+            remove(KEY_RECENT)
+            sp.all.keys.filter { it.startsWith("page:") || it.startsWith("crop:") }.forEach { remove(it) }
+        }
+        resolver.persistedUriPermissions.forEach { releasePermission(it.uri) }
+    }
+
+    private fun forget(uri: Uri) {
+        sp.edit { remove(pageKey(uri)); remove(cropKey(uri)) }
+        releasePermission(uri)
+    }
+
+    private fun releasePermission(uri: Uri) {
+        runCatching { resolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
     }
 
     /** Обрезка полей включается отдельно для каждого файла. */

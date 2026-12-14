@@ -5,17 +5,21 @@ import android.content.ContentResolver
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -68,6 +72,9 @@ private fun App(incomingUri: Uri?, onIncomingConsumed: () -> Unit) {
     var openUri by rememberSaveable { mutableStateOf<Uri?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     val snackbar = remember { SnackbarHostState() }
+
+    // Ридер всегда тёмный, главный экран — в системной теме.
+    SystemBarsEffect(dark = openUri != null || isSystemInDarkTheme())
 
     LaunchedEffect(incomingUri) {
         if (incomingUri != null) {
@@ -123,13 +130,10 @@ private fun App(incomingUri: Uri?, onIncomingConsumed: () -> Unit) {
             onOpenRecent = { openUri = it.uri },
             onRemoveRecent = { file ->
                 prefs.removeRecent(file.uri)
-                context.releaseReadPermission(file.uri)
                 recent = loadRecent(prefs)
             },
             onClearRecent = {
                 prefs.clearRecent()
-                // Постоянный доступ больше не нужен ни к одному файлу (в том числе к вытесненным из списка).
-                context.contentResolver.persistedUriPermissions.forEach { context.releaseReadPermission(it.uri) }
                 recent = loadRecent(prefs)
             },
         )
@@ -151,6 +155,28 @@ private fun App(incomingUri: Uri?, onIncomingConsumed: () -> Unit) {
 
 private fun loadRecent(prefs: Prefs): List<RecentEntry> =
     prefs.recentFiles().map { RecentEntry(it, prefs.page(it.uri)) }
+
+/**
+ * Подложка системных панелей и цвет их значков. enableEdgeToEdge() в onCreate учитывает тему только
+ * на момент запуска, а при её смене Activity не пересоздаётся (uiMode в configChanges), поэтому стиль
+ * задаётся заново при каждом изменении. Ридеру нужен тёмный стиль целиком, а не одни светлые значки:
+ * на Android 8–9 под ними иначе осталась бы белая подложка навигационной панели.
+ */
+@Composable
+private fun SystemBarsEffect(dark: Boolean) {
+    val activity = LocalContext.current.findActivity() as ComponentActivity
+    DisposableEffect(activity, dark) {
+        activity.enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark },
+            navigationBarStyle = SystemBarStyle.auto(LIGHT_SCRIM, DARK_SCRIM) { dark },
+        )
+        onDispose {}
+    }
+}
+
+/** Подложки навигационной панели, как у enableEdgeToEdge() по умолчанию (там, где система не рисует свою). */
+private val LIGHT_SCRIM = Color.argb(0xe6, 0xff, 0xff, 0xff)
+private val DARK_SCRIM = Color.argb(0x80, 0x1b, 0x1b, 0x1b)
 
 /**
  * Файлы, к которым у приложения больше нет доступа. Так бывает с файлами из «Открыть с помощью»
@@ -187,11 +213,6 @@ private fun Context.providerUnavailable(uri: Uri): Boolean = try {
     client == null
 } catch (e: SecurityException) {
     true
-}
-
-/** Отдаём системе постоянный доступ к файлу, который больше не нужен (у приложения есть лимит на их число). */
-private fun Context.releaseReadPermission(uri: Uri) {
-    runCatching { contentResolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
 }
 
 fun Context.findActivity(): Activity {

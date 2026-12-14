@@ -61,6 +61,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /** Недавний файл вместе с сохранённой страницей (0-based). */
@@ -73,6 +74,12 @@ private val GRID_CELL_MIN_WIDTH = 96.dp
 private const val THUMB_CELL_ASPECT = 0.7071f
 
 private val ThumbShape = RoundedCornerShape(6.dp)
+
+/** Отступ шапки от краёв экрана, одинаковый во всех видах: иначе кнопка «Открыть PDF» меняет ширину. */
+private val HEADER_PADDING = 24.dp
+
+/** Боковой отступ сетки; шапка внутри неё добирает остальное до [HEADER_PADDING]. */
+private val GRID_PADDING = 16.dp
 
 @Composable
 fun HomeScreen(
@@ -115,7 +122,7 @@ fun HomeScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding)
-                    .padding(24.dp),
+                    .padding(HEADER_PADDING),
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -125,11 +132,11 @@ fun HomeScreen(
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(GRID_CELL_MIN_WIDTH),
                 modifier = Modifier.fillMaxSize().padding(padding),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 24.dp),
+                contentPadding = PaddingValues(horizontal = GRID_PADDING, vertical = 24.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
-                    HeaderItem(onOpen)
+                    HeaderItem(onOpen, horizontalPadding = HEADER_PADDING - GRID_PADDING)
                 }
                 // Отступы заголовка подобраны так, чтобы кнопка вида не сдвигалась при переключении.
                 item(span = { GridItemSpan(maxLineSpan) }) {
@@ -157,7 +164,7 @@ fun HomeScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 item {
-                    HeaderItem(onOpen)
+                    HeaderItem(onOpen, horizontalPadding = HEADER_PADDING)
                 }
                 item {
                     RecentTitle(
@@ -207,9 +214,9 @@ private fun Header(onOpen: () -> Unit) {
 
 /** Шапка над списком недавних файлов. */
 @Composable
-private fun HeaderItem(onOpen: () -> Unit) {
+private fun HeaderItem(onOpen: () -> Unit, horizontalPadding: Dp) {
     Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = horizontalPadding),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Header(onOpen)

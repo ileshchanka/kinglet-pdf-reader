@@ -12,8 +12,8 @@ android {
         applicationId = "com.example.pdfreader"
         minSdk = 24
         targetSdk = 35
-        versionCode = 4
-        versionName = "1.3"
+        versionCode = 5
+        versionName = "1.4"
         // Только языки, на которые переведён интерфейс (переводы библиотек на другие языки отбрасываются).
         resourceConfigurations += listOf(
             "en", "ru", "es", "pt", "fr", "de", "it", "pl", "uk", "tr",
@@ -47,6 +47,23 @@ android {
     androidResources {
         // Список языков для выбора языка приложения в настройках Android 13+.
         generateLocaleConfig = true
+    }
+    packaging {
+        resources {
+            // Метаданные Kotlin, отладки корутин и версий библиотек нужны инструментам, а не приложению.
+            excludes += listOf("kotlin/**", "DebugProbesKt.bin", "kotlin-tooling-metadata.json", "META-INF/*.version")
+        }
+        jniLibs {
+            // Нативная часть androidx.graphics:graphics-path (обход Path до API 34) под 4 ABI. R8 удаляет код,
+            // который её загружает (в mapping.txt: PathIteratorImpl -> R8$$REMOVED$$CLASS), поэтому она не
+            // загружается никогда. Если после обновления Compose этот класс останется в mapping.txt, исключение убрать.
+            excludes += "**/libandroidx.graphics.path.so"
+        }
+    }
+    dependenciesInfo {
+        // Зашифрованный для Google Play список зависимостей; APK распространяется через GitHub.
+        includeInApk = false
+        includeInBundle = false
     }
 }
 

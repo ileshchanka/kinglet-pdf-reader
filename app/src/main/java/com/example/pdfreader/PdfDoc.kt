@@ -10,10 +10,11 @@ import android.provider.OpenableColumns
 import android.util.LruCache
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
@@ -31,6 +32,10 @@ import kotlin.math.sqrt
  * Обёртка над системным [PdfRenderer].
  * PdfRenderer умеет держать открытой только одну страницу за раз, поэтому весь доступ идёт под [mutex].
  *
+ * Размеры страниц при открытии известны только для первой: PdfRenderer узнаёт размер, лишь открыв
+ * страницу (с разбором её содержимого), и у толстой книги это заняло бы секунды. Остальные считаются
+ * такими же, пока страница не откроется для отрисовки или фоновым проходом [scanPageSizes].
+ *
  * Обрезка полей: границы контента по горизонтали ищутся по пикселям уменьшенной копии страницы
  * ([probeBounds]). Для документа считается общая область по выборке страниц (отдельно для чётных
  * и нечётных), чтобы масштаб текста не прыгал; для каждой страницы область расширяется до её
@@ -39,13 +44,23 @@ import kotlin.math.sqrt
 class PdfDoc private constructor(
     private val renderer: PdfRenderer,
     val name: String,
-    private val pageWidths: IntArray,  // в пунктах (1/72")
-    private val pageHeights: IntArray,
+    val pageCount: Int,
+    firstPageWidth: Int,
+    firstPageHeight: Int,
 ) {
-    val pageCount: Int get() = pageWidths.size
-
     private val mutex = Mutex()
     private var closed = false
+
+    /** Размеры страниц в пунктах (1/72"); пока страница не открывалась — как у первой. */
+    private val pageWidths = IntArray(pageCount) { firstPageWidth }
+    private val pageHeights = IntArray(pageCount) { firstPageHeight }
+    private val sizeKnown = BooleanArray(pageCount).also { it[0] = true }
+
+    /** Фоновые задачи документа; отменяются при закрытии. */
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** Завершается после первой отрисовки страницы: фоновая работа не задерживает показ документа. */
+    private val firstRender = CompletableDeferred<Unit>()
 
     private val cache = object : LruCache<String, Bitmap>(cacheSizeBytes()) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
@@ -58,8 +73,8 @@ class PdfDoc private constructor(
     @Volatile
     private var docCrop: Array<FloatArray>? = null
 
-    /** Растёт при появлении новых границ — Compose перечитывает пропорции и ключи страниц. */
-    private val cropVersion = mutableIntStateOf(0)
+    /** Растёт при появлении новых границ или размеров — Compose перечитывает пропорции и ключи страниц. */
+    private val layoutVersion = mutableIntStateOf(0)
 
     /** Область страницы [left, right] для показа с обрезкой, либо null, если обрезать пока нечем. */
     private fun cropRect(index: Int): FloatArray? {
@@ -75,7 +90,7 @@ class PdfDoc private constructor(
 
     /** Отношение высоты к ширине страницы в том виде, как она будет показана. */
     fun displayAspect(index: Int, crop: Boolean): Float {
-        cropVersion.intValue // подписка на обновления границ
+        layoutVersion.intValue // подписка на обновления границ и размеров
         val full = pageHeights[index].toFloat() / pageWidths[index]
         val rect = if (crop) cropRect(index) else null
         return if (rect == null) full else full / (rect[1] - rect[0])
@@ -83,7 +98,7 @@ class PdfDoc private constructor(
 
     /** Ключ, однозначно описывающий, как будет нарисована страница (меняется при уточнении обрезки). */
     fun cropKey(index: Int, crop: Boolean): String {
-        cropVersion.intValue
+        layoutVersion.intValue
         return rectKey(if (crop) cropRect(index) else null)
     }
 
@@ -94,15 +109,25 @@ class PdfDoc private constructor(
     fun peek(index: Int, width: Int, crop: Boolean): Bitmap? =
         cache.get("$index:$width:${cropKey(index, crop)}")
 
-    suspend fun render(index: Int, width: Int, crop: Boolean): Bitmap? = withContext(Dispatchers.IO) {
-        mutex.withLock {
-            if (closed) return@withLock null
-            val page = renderer.openPage(index)
+    /** Для обрезки нужны границы именно этой страницы, а они ещё не измерены. */
+    private fun needsProbe(index: Int, crop: Boolean): Boolean =
+        crop && docCrop != null && pageBounds[index] == null
+
+    suspend fun render(index: Int, width: Int, crop: Boolean): Bitmap? {
+        // Уже отрисованную страницу отдаём сразу, не вставая в очередь к рендереру и не открывая её заново.
+        if (!needsProbe(index, crop)) peek(index, width, crop)?.let { return it }
+        return withContext(Dispatchers.IO) { renderLocked(index, width, crop) }
+    }
+
+    private suspend fun renderLocked(index: Int, width: Int, crop: Boolean): Bitmap? = mutex.withLock {
+        if (closed) return@withLock null
+        try {
+            val page = openPage(index)
             try {
-                // Для обрезки нужны границы именно этой страницы — считаем их на уже открытой странице.
-                if (crop && docCrop != null && pageBounds[index] == null) {
+                // Границы считаем на уже открытой странице.
+                if (needsProbe(index, crop)) {
                     pageBounds[index] = probeBounds(page, index)
-                    cropVersion.intValue++
+                    layoutVersion.intValue++
                 }
                 val rect = if (crop) cropRect(index) else null
                 val key = "$index:$width:${rectKey(rect)}"
@@ -133,18 +158,55 @@ class PdfDoc private constructor(
             } finally {
                 page.close()
             }
+        } finally {
+            firstRender.complete(Unit)
         }
     }
 
     /** Миниатюра первой страницы для главного экрана. */
-    suspend fun thumbnail(): Bitmap? = withContext(Dispatchers.IO) {
-        mutex.withLock {
-            if (closed) return@withLock null
-            val page = renderer.openPage(0)
-            try {
-                renderThumbnail(page)
-            } finally {
-                page.close()
+    suspend fun thumbnail(): Bitmap? {
+        firstRender.await()
+        return withContext(Dispatchers.IO) {
+            mutex.withLock {
+                if (closed) return@withLock null
+                val page = renderer.openPage(0)
+                try {
+                    renderThumbnail(page)
+                } finally {
+                    page.close()
+                }
+            }
+        }
+    }
+
+    /** Открывает страницу (только под [mutex]) и запоминает её настоящий размер. */
+    private fun openPage(index: Int): PdfRenderer.Page {
+        val page = renderer.openPage(index)
+        if (!sizeKnown[index]) {
+            sizeKnown[index] = true
+            val width = page.width.coerceAtLeast(1)
+            val height = page.height.coerceAtLeast(1)
+            if (width != pageWidths[index] || height != pageHeights[index]) {
+                pageWidths[index] = width
+                pageHeights[index] = height
+                layoutVersion.intValue++
+            }
+        }
+        return page
+    }
+
+    /**
+     * Узнаёт в фоне размеры ещё не открывавшихся страниц, чтобы у страниц другого формата место
+     * было правильным до того, как к ним долистают. Страницы открываются по одной, и отрисовка
+     * видимых ждёт не дольше одной такой операции.
+     */
+    private suspend fun scanPageSizes() {
+        firstRender.await()
+        for (index in 1 until pageCount) {
+            currentCoroutineContext().ensureActive()
+            mutex.withLock {
+                if (closed) return
+                if (!sizeKnown[index]) openPage(index).close()
             }
         }
     }
@@ -156,10 +218,7 @@ class PdfDoc private constructor(
     val cropProgress: Float get() = cropProgressState.floatValue
     private val cropProgressState = mutableFloatStateOf(0f)
 
-    /** Фоновые задачи документа; отменяются при закрытии. */
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
-    /** Единственный расчёт области обрезки: стартует при первом вызовом [prepareCrop] и живёт до закрытия. */
+    /** Единственный расчёт области обрезки: стартует при первом вызове [prepareCrop] и живёт до закрытия. */
     private val cropJob: Deferred<Unit> by lazy { scope.async { computeCrop() } }
 
     /**
@@ -168,8 +227,13 @@ class PdfDoc private constructor(
      */
     fun prepareCrop(): Deferred<Unit> = cropJob
 
+    init {
+        scope.launch { scanPageSizes() }
+    }
+
     /** Считает общую область обрезки по выборке страниц. */
     private suspend fun computeCrop() {
+        firstRender.await()
         val sample = if (pageCount <= SAMPLE_SIZE) (0 until pageCount).toList()
         else List(SAMPLE_SIZE) { it * (pageCount - 1) / (SAMPLE_SIZE - 1) }
         for ((done, index) in sample.withIndex()) {
@@ -178,7 +242,7 @@ class PdfDoc private constructor(
             mutex.withLock {
                 if (closed) return
                 if (pageBounds[index] == null) {
-                    val page = renderer.openPage(index)
+                    val page = openPage(index)
                     try {
                         pageBounds[index] = probeBounds(page, index)
                     } finally {
@@ -207,7 +271,7 @@ class PdfDoc private constructor(
             arrayOf(all, all)
         }
         cropProgressState.floatValue = 1f
-        cropVersion.intValue++
+        layoutVersion.intValue++
     }
 
     /**
@@ -290,18 +354,13 @@ class PdfDoc private constructor(
             try {
                 val count = renderer.pageCount
                 if (count == 0) throw IOException("Empty document")
-                val widths = IntArray(count)
-                val heights = IntArray(count)
-                for (i in 0 until count) {
-                    val page = renderer.openPage(i)
-                    try {
-                        widths[i] = page.width.coerceAtLeast(1)
-                        heights[i] = page.height.coerceAtLeast(1)
-                    } finally {
-                        page.close()
-                    }
+                val first = renderer.openPage(0)
+                val (width, height) = try {
+                    first.width.coerceAtLeast(1) to first.height.coerceAtLeast(1)
+                } finally {
+                    first.close()
                 }
-                PdfDoc(renderer, queryName(context, uri), widths, heights)
+                PdfDoc(renderer, queryName(context, uri), count, width, height)
             } catch (e: Throwable) {
                 renderer.close()
                 throw e

@@ -22,7 +22,6 @@ import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -90,6 +89,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -112,9 +112,11 @@ import androidx.compose.foundation.gestures.Orientation
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
@@ -150,17 +152,22 @@ fun ReaderScreen(
     var doc by remember(uri) { mutableStateOf<PdfDoc?>(null) }
 
     LaunchedEffect(uri) {
-        try {
-            val opened = PdfDoc.open(context, uri)
-            doc = opened
-            prefs.addRecent(RecentFile(uri, opened.name, opened.pageCount))
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: SecurityException) {
-            onError(context.getString(R.string.error_protected))
+        // Открытие не прерывается: иначе при уходе с экрана посреди открытия (Back, другой файл)
+        // готовый документ потерялся бы вместе с незакрытым файлом и памятью рендерера.
+        val opened = try {
+            withContext(NonCancellable) { PdfDoc.open(context, uri) }
         } catch (e: Exception) {
-            onError(context.getString(R.string.error_open))
+            if (isActive) {
+                onError(context.getString(if (e is SecurityException) R.string.error_protected else R.string.error_open))
+            }
+            return@LaunchedEffect
         }
+        if (!isActive) {
+            opened.close()
+            return@LaunchedEffect
+        }
+        doc = opened
+        prefs.addRecent(RecentFile(uri, opened.name, opened.pageCount))
     }
     DisposableEffect(doc) {
         val opened = doc
@@ -406,24 +413,22 @@ private fun CropProgress(progress: Float) {
     }
 }
 
-/** Скрывает/показывает системные панели и не даёт экрану погаснуть, пока открыт ридер. */
+/**
+ * Скрывает/показывает системные панели и не даёт экрану погаснуть, пока открыт ридер.
+ * Светлые значки на панелях ридера задаёт SystemBarsEffect в App().
+ */
 @Composable
 private fun FullscreenEffect(fullscreen: Boolean) {
     val view = LocalView.current
     val window = remember(view) { view.context.findActivity().window }
     val controller = remember(view) { WindowCompat.getInsetsController(window, view) }
-    val systemDark = isSystemInDarkTheme()
 
     DisposableEffect(Unit) {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        controller.isAppearanceLightStatusBars = false
-        controller.isAppearanceLightNavigationBars = false
         onDispose {
             window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             controller.show(WindowInsetsCompat.Type.systemBars())
-            controller.isAppearanceLightStatusBars = !systemDark
-            controller.isAppearanceLightNavigationBars = !systemDark
         }
     }
     LaunchedEffect(fullscreen) {
@@ -488,10 +493,13 @@ private fun PdfPages(
 
         // Горизонтальная прокрутка своя (а не horizontalScroll): её позицию можно выставить
         // в том же кадре, что и новый зум, — до того как раскладка узнает новую ширину.
+        // offsetX может оказаться за краем, если экран повернули и он стал уже, поэтому при чтении
+        // его всегда ограничиваем текущей шириной.
         var offsetX by remember { mutableFloatStateOf(0f) }
         val currentMaxOffsetX by rememberUpdatedState(viewportWidth * (zoom - 1f))
+        val currentViewportWidth by rememberUpdatedState(viewportWidth)
         val hScrollState = rememberScrollableState { delta ->
-            val old = offsetX
+            val old = offsetX.coerceIn(0f, currentMaxOffsetX)
             offsetX = (old - delta).coerceIn(0f, currentMaxOffsetX)
             old - offsetX
         }
@@ -516,10 +524,12 @@ private fun PdfPages(
             val ratio = newZoom / oldZoom
             val newWidth = viewportWidth * newZoom
 
-            offsetX = ((offsetX + origin.x) * ratio - origin.x - pan.x)
+            val oldOffsetX = offsetX.coerceIn(0f, viewportWidth * (oldZoom - 1f))
+            offsetX = ((oldOffsetX + origin.x) * ratio - origin.x - pan.x)
                 .coerceIn(0f, viewportWidth * (newZoom - 1f))
 
-            // Опорная страница — та, что под пальцами; высоты страниц при новом зуме известны точно.
+            // Опорная страница — та, что под пальцами; высоты страниц при новом зуме считаются заранее
+            // (у страниц на экране размеры уже настоящие: они открывались для отрисовки).
             val items = listState.layoutInfo.visibleItemsInfo
             val anchor = items.firstOrNull { origin.y < it.offset + padTopPx + it.size + spacingPx }
                 ?: items.lastOrNull()
@@ -556,7 +566,7 @@ private fun PdfPages(
                             if (event.changes.count { it.pressed } >= 2) {
                                 if (!started) {
                                     started = true
-                                    frozenRenderWidth = (viewportWidth * liveZoom[0]).roundToInt()
+                                    frozenRenderWidth = (currentViewportWidth * liveZoom[0]).roundToInt()
                                     pinching = true
                                 }
                                 // Все три функции учитывают только пальцы, лежавшие и в прошлом кадре,
@@ -595,8 +605,9 @@ private fun PdfPages(
                         val placeable = measurable.measure(
                             Constraints.fixed(pageWidthPx, constraints.maxHeight)
                         )
+                        val maxOffset = (placeable.width - constraints.maxWidth).coerceAtLeast(0)
                         layout(constraints.maxWidth, constraints.maxHeight) {
-                            placeable.place(-offsetX.roundToInt(), 0)
+                            placeable.place(-offsetX.roundToInt().coerceIn(0, maxOffset), 0)
                         }
                     },
                 contentPadding = contentPadding,
@@ -621,7 +632,8 @@ private fun PdfPage(doc: PdfDoc, index: Int, widthPx: Int, nightMode: Boolean, c
     }
 
     LaunchedEffect(index, renderWidth, cropKey) {
-        doc.render(index, renderWidth, crop)?.let { bitmap = it.asImageBitmap() }
+        val rendered = doc.render(index, renderWidth, crop) ?: return@LaunchedEffect
+        if (bitmap?.asAndroidBitmap() !== rendered) bitmap = rendered.asImageBitmap()
     }
 
     Box(
