@@ -1,5 +1,4 @@
 <resources>
-    <string name="home_hint">페이지를 탭하면 전체 화면</string>
     <string name="open_pdf">PDF 열기</string>
     <string name="recent">최근 파일</string>
     <string name="recent_progress">%2$d페이지 중 %1$d페이지</string>

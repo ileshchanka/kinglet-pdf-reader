@@ -1,5 +1,4 @@
 <resources>
-    <string name="home_hint">Tam ekran için sayfaya dokunun</string>
     <string name="open_pdf">PDF aç</string>
     <string name="recent">Son açılanlar</string>
     <string name="recent_progress">Sayfa %1$d / %2$d</string>

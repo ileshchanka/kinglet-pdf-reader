@@ -1,6 +1,5 @@
 <resources>
     <!-- Главный экран -->
-    <string name="home_hint">Тап по странице — полноэкранный режим</string>
     <string name="open_pdf">Открыть PDF</string>
     <string name="recent">Недавние</string>
     <string name="recent_progress">Стр. %1$d из %2$d</string>

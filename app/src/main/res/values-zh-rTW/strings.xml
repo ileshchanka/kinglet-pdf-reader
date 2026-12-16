@@ -1,5 +1,4 @@
 <resources>
-    <string name="home_hint">點一下頁面切換全螢幕</string>
     <string name="open_pdf">開啟 PDF</string>
     <string name="recent">最近</string>
     <string name="recent_progress">第 %1$d 頁，共 %2$d 頁</string>

@@ -1,5 +1,4 @@
 <resources>
-    <string name="home_hint">ページをタップで全画面表示</string>
     <string name="open_pdf">PDFを開く</string>
     <string name="recent">最近のファイル</string>
     <string name="recent_progress">%1$d / %2$d ページ</string>

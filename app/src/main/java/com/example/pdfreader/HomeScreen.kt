@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -31,7 +32,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.GridView
-import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -53,16 +53,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 
 /** Недавний файл вместе с сохранённой страницей (0-based). */
 data class RecentEntry(val file: RecentFile, val page: Int)
@@ -74,6 +81,11 @@ private val GRID_CELL_MIN_WIDTH = 96.dp
 private const val THUMB_CELL_ASPECT = 0.7071f
 
 private val ThumbShape = RoundedCornerShape(6.dp)
+
+/** Скругление плитки логотипа в процентах стороны; как TILE_CORNER_PERCENT в design/kinglet_icons.py. */
+private const val LOGO_CORNER_PERCENT = 24
+
+private val LogoShape = RoundedCornerShape(percent = LOGO_CORNER_PERCENT)
 
 /** Отступ шапки от краёв экрана, одинаковый во всех видах: иначе кнопка «Открыть PDF» меняет ширину. */
 private val HEADER_PADDING = 24.dp
@@ -187,29 +199,56 @@ fun HomeScreen(
     }
 }
 
+/** Логотип и название в стиле серии Kinglet одной строкой: плитка иконки, имя серии и приложение цветом бренда. */
 @Composable
 private fun Header(onOpen: () -> Unit) {
-    Icon(
-        Icons.Filled.PictureAsPdf,
-        contentDescription = null,
-        modifier = Modifier.size(96.dp),
-        tint = MaterialTheme.colorScheme.primary,
-    )
-    Spacer(Modifier.height(16.dp))
-    Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineMedium)
-    Spacer(Modifier.height(8.dp))
-    Text(
-        stringResource(R.string.home_hint),
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        textAlign = TextAlign.Center,
-    )
-    Spacer(Modifier.height(32.dp))
+    // Два простых Text, а не один с AnnotatedString: текст со стилями включает в Compose отдельный путь
+    // отрисовки, и APK вырастает примерно на 9 КБ.
+    Row(
+        Modifier.fillMaxWidth().semantics(mergeDescendants = true) { heading() },
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // Плитка нарисована со скруглением LOGO_CORNER_PERCENT, тень повторяет ту же форму.
+        Logo(Modifier.size(40.dp).shadow(3.dp, LogoShape))
+        Spacer(Modifier.width(12.dp))
+        Text(
+            stringResource(R.string.brand_name),
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            stringResource(R.string.product_name),
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.primary,
+            // При крупном шрифте переносится эта часть, а плитка и «Kinglet» остаются на месте.
+            modifier = Modifier.weight(1f, fill = false),
+        )
+    }
+    Spacer(Modifier.height(24.dp))
     Button(onClick = onOpen, modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth().height(56.dp)) {
         Icon(Icons.Filled.FolderOpen, contentDescription = null)
         Spacer(Modifier.size(ButtonDefaults.IconSpacing))
         Text(stringResource(R.string.open_pdf))
     }
+}
+
+/**
+ * Плитка логотипа — платформенный VectorDrawable. painterResource добавил бы в APK XML-парсер векторов Compose
+ * (около 20 КБ): материальные иконки собраны в коде и его не используют.
+ */
+@Composable
+private fun Logo(modifier: Modifier) {
+    val context = LocalContext.current
+    val drawable = remember(context) { checkNotNull(context.getDrawable(R.drawable.kinglet_logo)) }
+    Box(
+        modifier.drawBehind {
+            drawable.setBounds(0, 0, size.width.roundToInt(), size.height.roundToInt())
+            drawable.draw(drawContext.canvas.nativeCanvas)
+        },
+    )
 }
 
 /** Шапка над списком недавних файлов. */
@@ -220,7 +259,7 @@ private fun HeaderItem(onOpen: () -> Unit, horizontalPadding: Dp) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Header(onOpen)
-        Spacer(Modifier.height(32.dp))
+        Spacer(Modifier.height(24.dp))
     }
 }
 

@@ -12,8 +12,8 @@ android {
         applicationId = "com.example.pdfreader"
         minSdk = 24
         targetSdk = 35
-        versionCode = 5
-        versionName = "1.4"
+        versionCode = 6
+        versionName = "1.5"
         // Только языки, на которые переведён интерфейс (переводы библиотек на другие языки отбрасываются).
         resourceConfigurations += listOf(
             "en", "ru", "es", "pt", "fr", "de", "it", "pl", "uk", "tr",

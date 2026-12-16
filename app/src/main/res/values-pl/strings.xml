@@ -1,5 +1,4 @@
 <resources>
-    <string name="home_hint">Dotknij strony, aby przejść do pełnego ekranu</string>
     <string name="open_pdf">Otwórz PDF</string>
     <string name="recent">Ostatnie</string>
     <string name="recent_progress">Str. %1$d z %2$d</string>

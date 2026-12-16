@@ -1,8 +1,10 @@
 <resources>
-    <string name="app_name">PDF Reader</string>
+    <string name="app_name" translatable="false">Kinglet PDF Reader</string>
+    <!-- Название в шапке главного экрана: имя серии и приложение в ней -->
+    <string name="brand_name" translatable="false">Kinglet</string>
+    <string name="product_name" translatable="false">PDF Reader</string>
 
     <!-- Главный экран -->
-    <string name="home_hint">Tap a page to toggle fullscreen</string>
     <string name="open_pdf">Open PDF</string>
     <string name="recent">Recent</string>
     <string name="recent_progress">Page %1$d of %2$d</string>

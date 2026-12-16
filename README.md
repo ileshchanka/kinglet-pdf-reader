@@ -1,13 +1,14 @@
-# PDF Reader для Android
+# Kinglet PDF Reader для Android
 
-Минималистичный PDF-ридер: Kotlin + Jetpack Compose, рендер через встроенный `PdfRenderer` (без сторонних библиотек).
+Минималистичный PDF-ридер, первое приложение серии Kinglet: Kotlin + Jetpack Compose, рендер через встроенный `PdfRenderer` (без сторонних библиотек).
 
 ## Скачать
-**[Скачать APK (v1.4)](https://github.com/ileshchanka/pdf-reader-android/releases/download/v1.4/pdf-reader-1.4.apk)** · [все релизы](https://github.com/ileshchanka/pdf-reader-android/releases)
+**[Скачать APK (v1.5)](https://github.com/ileshchanka/pdf-reader-android/releases/download/v1.5/pdf-reader-1.5.apk)** · [все релизы](https://github.com/ileshchanka/pdf-reader-android/releases)
 
 Android 7.0+. APK подписан debug-ключом, поэтому при установке Android попросит разрешить установку из неизвестных источников.
 
 ## Возможности
+- Иконка и оформление в стиле серии Kinglet: королёк с золотой короной на листе PDF, фирменные цвета в светлой и тёмной теме. На Android 13+ поддерживаются тематические значки.
 - **Полноэкранный режим**: тап по странице прячет статус-бар, навигацию и панели; свайп от края временно показывает системные панели; повторный тап или «Назад» — выход. Используется и область выреза камеры.
 - Вертикальная прокрутка страниц, pinch-to-zoom (до 5×) с перерисовкой в высоком разрешении, двойной тап — 1× ↔ 2.5×.
 - Большие документы открываются сразу: размеры страниц определяются в фоне, а первая страница рисуется без ожидания.
@@ -33,3 +34,5 @@ Android Studio (Ladybug или новее): открыть папку → Gradle
 ```
 
 Release-сборка для простоты подписывается debug-ключом.
+
+Иконки серии Kinglet генерируются скриптом: `python3 design/kinglet_icons.py` обновляет векторные ресурсы иконки и логотипа и SVG всех приложений серии в `design/icons/`.

@@ -1,5 +1,4 @@
 <resources>
-    <string name="home_hint">انقر على الصفحة لملء الشاشة</string>
     <string name="open_pdf">فتح ملف PDF</string>
     <string name="recent">الملفات الأخيرة</string>
     <string name="recent_progress">الصفحة %1$d من %2$d</string>
