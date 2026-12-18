@@ -33,7 +33,7 @@ The test device is the user's personal phone: only `adb install` on it. Don't la
 
 Commit messages: plain title and body, with no `Co-Authored-By`/`Claude-Session` trailers. The user removed them from history.
 
-Releases (GitHub, via `gh`) are scripted in the project skill `.claude/skills/release/SKILL.md` (`/release`): refresh CLAUDE.md/README, bump `versionCode`/`versionName` in `app/build.gradle.kts`, update the version in the README's "Скачать APK" link (it points at the release asset `releases/download/vX.Y/pdf-reader-X.Y.apk`), build `assembleRelease`, commit and push, then `gh release create vX.Y <apk copied as pdf-reader-X.Y.apk> --title vX.Y` with short English notes ending in the debug-key/unknown-sources install note.
+Releases (GitHub, via `gh`) are scripted in the project skill `.claude/skills/release/SKILL.md` (`/release`): refresh CLAUDE.md/README, bump `versionCode`/`versionName` in `app/build.gradle.kts`, update the version in the README's "Скачать APK" link (it points at the release asset `releases/download/vX.Y/kinglet-pdf-reader-X.Y.apk`), build `assembleRelease`, commit and push, then `gh release create vX.Y <apk copied as kinglet-pdf-reader-X.Y.apk> --title vX.Y` with short English notes ending in the debug-key/unknown-sources install note.
 
 ## Architecture
 

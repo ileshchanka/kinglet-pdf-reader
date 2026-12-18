@@ -16,7 +16,7 @@ Run from the repo root. Do every step; report each outcome (including a failed b
 
 - Find the latest tag with `gh release list -L 1`. The next one is `vX.Y` with the minor bumped, unless the user names a version.
 - `app/build.gradle.kts`: `versionCode` + 1, `versionName = "X.Y"`.
-- `README.md`: the "Скачать APK (vX.Y)" link points at `releases/download/vX.Y/pdf-reader-X.Y.apk`, so update both the label and the URL.
+- `README.md`: the "Скачать APK (vX.Y)" link points at `releases/download/vX.Y/kinglet-pdf-reader-X.Y.apk`, so update both the label and the URL.
 
 ## 3. Build
 
@@ -37,14 +37,14 @@ Stop if the build fails.
 ## 5. Publish the GitHub release
 
 ```
-cp app/build/outputs/apk/release/app-release.apk <scratchpad>/pdf-reader-X.Y.apk
-gh release create vX.Y <scratchpad>/pdf-reader-X.Y.apk --title vX.Y --notes "<notes>"
+cp app/build/outputs/apk/release/app-release.apk <scratchpad>/kinglet-pdf-reader-X.Y.apk
+gh release create vX.Y <scratchpad>/kinglet-pdf-reader-X.Y.apk --title vX.Y --notes "<notes>"
 ```
 
 Notes are short English bullets of the user-visible changes, followed by this line:
 
 ```
-Install pdf-reader-X.Y.apk. It is signed with a debug key, so Android will ask to allow installing from unknown sources.
+Install kinglet-pdf-reader-X.Y.apk. It is signed with a debug key, so Android will ask to allow installing from unknown sources.
 ```
 
 Then check that the README link resolves: `curl -sIL -o /dev/null -w '%{http_code}\n' <README APK URL>` should print 200.
