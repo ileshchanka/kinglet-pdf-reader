@@ -3,7 +3,7 @@
 Минималистичный PDF-ридер, первое приложение серии Kinglet: Kotlin + Jetpack Compose, рендер через встроенный `PdfRenderer` (без сторонних библиотек).
 
 ## Скачать
-**[Скачать APK (v1.5)](https://github.com/ileshchanka/pdf-reader-android/releases/download/v1.5/pdf-reader-1.5.apk)** · [все релизы](https://github.com/ileshchanka/pdf-reader-android/releases)
+**[Скачать APK (v1.5)](https://github.com/ileshchanka/kinglet-pdf-reader/releases/download/v1.5/pdf-reader-1.5.apk)** · [все релизы](https://github.com/ileshchanka/kinglet-pdf-reader/releases)
 
 Android 7.0+. APK подписан debug-ключом, поэтому при установке Android попросит разрешить установку из неизвестных источников.
 
